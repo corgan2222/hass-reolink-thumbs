@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "user": { "data": { "screenshot_delay_sec": "Screenshot delay in seconds" } },
+      "reconfigure": { "data": { "screenshot_delay_sec": "Screenshot delay in seconds" } }
+    },
+    "error": {
+      "must_be_non_negative": "Please enter a value of 0 or higher.",
+      "invalid_input": "Please enter a whole number."
+    },
+    "abort": {
+      "use_reconfigure": "Settings are changed via Reconfigure. Open the menu (⋮) on the integration and choose Reconfigure."
+    }
+  }
+}

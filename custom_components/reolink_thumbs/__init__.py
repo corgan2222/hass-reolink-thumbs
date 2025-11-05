@@ -47,10 +47,10 @@ def get_vod_type(host, filename) -> VodRequestType:
     return VodRequestType.RTMP
 
 
-def generate_thumbnail(link, path):
+def generate_thumbnail(link, path, delay):
     """Generate thumb file."""
     _LOGGER.debug("% - %s ", link, path)
-    ffmpeg.input(link, ss=0).filter("scale", 256, -1).output(str(path), vframes=1).run()
+    ffmpeg.input(link, ss=delay).filter("scale", 256, -1).output(str(path), vframes=1).run()
 
 
 async def _async_generate_camera_files(
@@ -69,6 +69,24 @@ async def _async_generate_camera_files(
 
     start = dt.datetime(year, month, day, hour=0, minute=0, second=0)
     end = dt.datetime(year, month, day, hour=23, minute=59, second=59)
+    entry: ConfigEntry | None = self.hass.config_entries.async_get_entry(
+        config_entry_id
+    )
+    if entry is None:
+        _LOGGER.warning("No config entry found for id %s", config_entry_id)
+        delay = 0
+    else:
+        # Prefer options (if present) over data
+        delay = entry.options.get(
+            "screenshot_delay_sec", entry.data.get("screenshot_delay_sec", 0)
+        )
+
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        _LOGGER.debug(
+            "Using screenshot delay: %s seconds for camera '%s'",
+            delay,
+            host.api.camera_name(channel),
+        )
 
     children: list[BrowseMediaSource] = []
     if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -123,13 +141,14 @@ async def _async_generate_camera_files(
             new_directory.mkdir(parents=True, exist_ok=True)
 
         thumb_path = Path(f"{new_directory}/{video_path.stem}.png")
+        
         if not Path.exists(thumb_path):
             vod_type = get_vod_type(host, file.file_name)
             _, reolink_url = await host.api.get_vod_source(
                 channel, file.file_name, stream, vod_type
             )
             await asyncio.create_task(
-                asyncio.to_thread(generate_thumbnail, reolink_url, thumb_path)
+                asyncio.to_thread(generate_thumbnail, reolink_url, thumb_path, delay)
             )
         # ===== End custom =====
 
@@ -146,9 +165,7 @@ async def _async_generate_camera_files(
             )
         )
 
-    title = (
-        f"{host.api.camera_name(channel)} {res_name(stream)} {year}/{month}/{day}"
-    )
+    title = f"{host.api.camera_name(channel)} {res_name(stream)} {year}/{month}/{day}"
     if host.api.model in DUAL_LENS_MODELS:
         title = f"{host.api.camera_name(channel)} lens {channel} {res_name(stream)} {year}/{month}/{day}"
     if event:

@@ -1,0 +1,25 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ersteinrichtung",
+        "data": {
+          "screenshot_delay_sec": "Screenshot-Verzögerung (Sekunden)"
+        }
+      },
+      "reconfigure": {
+        "title": "Einstellungen bearbeiten",
+        "data": {
+          "screenshot_delay_sec": "Screenshot-Verzögerung (Sekunden)"
+        }
+      }
+    },
+    "error": {
+      "must_be_non_negative": "Bitte einen Wert von 0 oder größer eingeben.",
+      "invalid_input": "Bitte eine ganze Zahl eingeben."
+    },
+    "abort": {
+      "use_reconfigure": "Einstellungen werden über „Neu konfigurieren“ geändert. Öffne das Menü (⋮) beim Eintrag und wähle „Neu konfigurieren“."
+    }
+  }
+}
