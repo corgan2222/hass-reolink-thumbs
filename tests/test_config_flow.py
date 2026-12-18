@@ -5,6 +5,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.reolink_thumbs.const import (
+    CONF_SCREENSHOT_DELAY,
     CONF_SNAPSHOT_DIRECTORY,
     CONF_SNAPSHOT_PATTERN,
     CONF_SNAPSHOT_TOLERANCE,
@@ -78,3 +79,35 @@ async def test_options_flow_disable(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_SNAPSHOT_DIRECTORY] == ""
+
+
+async def test_options_flow_screenshot_delay(hass: HomeAssistant) -> None:
+    """Test the delay of 0.2.8 entries is suggested and saved in the options."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=DOMAIN, data={CONF_SCREENSHOT_DELAY: 8}
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = {str(key): key for key in result["data_schema"].schema}
+    assert schema[CONF_SCREENSHOT_DELAY].description == {"suggested_value": 8}
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_SNAPSHOT_PATTERN: DEFAULT_SNAPSHOT_PATTERN,
+            CONF_SNAPSHOT_TOLERANCE: 0,
+            CONF_SCREENSHOT_DELAY: 12.0,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_SCREENSHOT_DELAY] == 12
+
+    # Left empty, the default moment is used again
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_SNAPSHOT_PATTERN: DEFAULT_SNAPSHOT_PATTERN, CONF_SNAPSHOT_TOLERANCE: 0},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_SCREENSHOT_DELAY not in entry.options

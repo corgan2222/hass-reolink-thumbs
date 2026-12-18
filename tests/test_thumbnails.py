@@ -27,6 +27,7 @@ from custom_components.reolink_thumbs import (
     async_setup_entry,
 )
 from custom_components.reolink_thumbs.const import (
+    CONF_SCREENSHOT_DELAY,
     CONF_SNAPSHOT_DIRECTORY,
     CONF_SNAPSHOT_PATTERN,
     CONF_SNAPSHOT_TOLERANCE,
@@ -280,6 +281,64 @@ async def test_view_uses_device_snapshot(
         0, moment, "sub", "/usr/bin/ffmpeg"
     )
     host.api.get_vod_source.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("options", "data", "battery", "moment"),
+    [
+        # The configured delay replaces the default, also for battery cameras
+        ({CONF_SCREENSHOT_DELAY: 12}, {}, False, dt.datetime(2026, 11, 8, 12, 0, 12)),
+        ({CONF_SCREENSHOT_DELAY: 12}, {}, True, dt.datetime(2026, 11, 8, 12, 0, 12)),
+        ({CONF_SCREENSHOT_DELAY: 0}, {}, False, dt.datetime(2026, 11, 8, 12, 0, 0)),
+        # Entries set up with 0.2.8 keep the delay in their data
+        ({}, {CONF_SCREENSHOT_DELAY: 8}, False, dt.datetime(2026, 11, 8, 12, 0, 8)),
+        # The delay stays within the first half of the 60 s recording
+        ({CONF_SCREENSHOT_DELAY: 90}, {}, False, dt.datetime(2026, 11, 8, 12, 0, 30)),
+    ],
+)
+async def test_view_uses_configured_delay(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    setup: MockConfigEntry,
+    host: MagicMock,
+    generate: MagicMock,
+    options: dict,
+    data: dict,
+    battery: bool,
+    moment: dt.datetime,
+) -> None:
+    """Test the device snapshot is taken at the configured delay."""
+    hass.config_entries.async_update_entry(setup, options=options, data=data)
+    host.api.supported.side_effect = lambda channel, key: battery
+    host.api.baichuan.snapshot_past = AsyncMock(return_value=b"jpeg")
+    with patch(
+        "custom_components.reolink_thumbs.thumbnail.ffmpeg_binary",
+        return_value="/usr/bin/ffmpeg",
+    ):
+        response = await (await hass_client()).get(_url(hass))
+    assert response.status == 200
+    host.api.baichuan.snapshot_past.assert_awaited_once_with(
+        0, moment, "sub", "/usr/bin/ffmpeg"
+    )
+
+
+async def test_recording_fallback_uses_configured_delay(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    setup: MockConfigEntry,
+    host: MagicMock,
+    generate: MagicMock,
+) -> None:
+    """Test the frame of the recording is taken at the configured delay."""
+    hass.config_entries.async_update_entry(setup, options={CONF_SCREENSHOT_DELAY: 7})
+    host.api.baichuan.snapshot_past = AsyncMock(side_effect=ReolinkError("no cover"))
+    generate.side_effect = lambda link, path, image=False, offset=0: _fake_generate(
+        link, path, image
+    )
+    with patch("custom_components.reolink_thumbs.thumbnail.ffmpeg_binary"):
+        response = await (await hass_client()).get(_url(hass))
+    assert response.status == 200
+    assert generate.call_args.kwargs == {"offset": 7.0}
 
 
 async def test_view_falls_back_to_recording(

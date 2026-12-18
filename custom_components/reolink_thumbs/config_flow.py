@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_SCREENSHOT_DELAY,
     CONF_SNAPSHOT_DIRECTORY,
     CONF_SNAPSHOT_PATTERN,
     CONF_SNAPSHOT_TOLERANCE,
@@ -63,17 +64,21 @@ class ReolinkThumbsOptionsFlow(config_entries.OptionsFlow):
             except ValueError:
                 errors[CONF_SNAPSHOT_PATTERN] = "invalid_pattern"
             if not errors:
-                return self.async_create_entry(
-                    data={
-                        CONF_SNAPSHOT_DIRECTORY: directory,
-                        CONF_SNAPSHOT_PATTERN: pattern,
-                        CONF_SNAPSHOT_TOLERANCE: int(
-                            user_input[CONF_SNAPSHOT_TOLERANCE]
-                        ),
-                    }
-                )
+                data = {
+                    CONF_SNAPSHOT_DIRECTORY: directory,
+                    CONF_SNAPSHOT_PATTERN: pattern,
+                    CONF_SNAPSHOT_TOLERANCE: int(user_input[CONF_SNAPSHOT_TOLERANCE]),
+                }
+                # Left empty, the default moment of the recording is used
+                if user_input.get(CONF_SCREENSHOT_DELAY) is not None:
+                    data[CONF_SCREENSHOT_DELAY] = int(user_input[CONF_SCREENSHOT_DELAY])
+                return self.async_create_entry(data=data)
 
         options = user_input or self.config_entry.options
+        # Entries set up with 0.2.8 keep the delay in their data
+        delay = options.get(
+            CONF_SCREENSHOT_DELAY, self.config_entry.data.get(CONF_SCREENSHOT_DELAY)
+        )
         schema = vol.Schema(
             {
                 vol.Optional(
@@ -97,6 +102,18 @@ class ReolinkThumbsOptionsFlow(config_entries.OptionsFlow):
                     selector.NumberSelectorConfig(
                         min=0,
                         max=300,
+                        step=1,
+                        unit_of_measurement="s",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(
+                    CONF_SCREENSHOT_DELAY,
+                    description={"suggested_value": delay},
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=120,
                         step=1,
                         unit_of_measurement="s",
                         mode=selector.NumberSelectorMode.BOX,

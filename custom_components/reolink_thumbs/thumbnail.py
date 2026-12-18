@@ -15,6 +15,7 @@ import shutil
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 from urllib.parse import urlencode
@@ -26,6 +27,7 @@ from homeassistant.util import dt as dt_util
 from reolink_aio.enums import VodRequestType
 
 from .const import (
+    CONF_SCREENSHOT_DELAY,
     CONF_SNAPSHOT_DIRECTORY,
     CONF_SNAPSHOT_PATTERN,
     CONF_SNAPSHOT_TOLERANCE,
@@ -121,9 +123,45 @@ def get_vod_type(host) -> VodRequestType:
     return VodRequestType.PLAYBACK
 
 
-def generate_thumbnail(link: str, path: Path, image: bool = False) -> bool:
+def configured_offset(hass: HomeAssistant) -> dt.timedelta | None:
+    """Return the thumbnail offset set by the user, or None for the default.
+
+    The options take precedence; entries set up with 0.2.8 keep the value in
+    their data.
+    """
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        return None
+    entry = entries[0]
+    value = entry.options.get(CONF_SCREENSHOT_DELAY)
+    if value is None:
+        value = entry.data.get(CONF_SCREENSHOT_DELAY)
+    if value is None:
+        return None
+    return dt.timedelta(seconds=max(0, int(value)))
+
+
+def thumbnail_offset(
+    hass: HomeAssistant, file: Recording, battery: bool
+) -> dt.timedelta:
+    """Return the moment of the recording shown in its thumbnail.
+
+    The configured offset is used if set, otherwise THUMBNAIL_OFFSET for
+    cameras with mains power and the start for battery cameras. The offset
+    stays within the first half of the recording.
+    """
+    offset = configured_offset(hass)
+    if offset is None:
+        offset = dt.timedelta() if battery else THUMBNAIL_OFFSET
+    return min(offset, (file.end_time - file.start_time) / 2)
+
+
+def generate_thumbnail(
+    link: str, path: Path, image: bool = False, offset: float = 0
+) -> bool:
     """Generate thumb file from a recording or, if image is True, a still image.
 
+    offset is the position in seconds of the frame taken from a recording.
     The file is written atomically, so an interrupted run leaves no broken
     thumbnail behind. Returns True if the thumbnail was created.
     This function does blocking I/O.
@@ -136,7 +174,11 @@ def generate_thumbnail(link: str, path: Path, image: bool = False) -> bool:
         input_options = {}
     else:
         # Probe less of the stream: one frame is needed, not exact stream info
-        input_options = {"ss": 0, "analyzeduration": 1_000_000, "probesize": 1_000_000}
+        input_options = {
+            "ss": offset,
+            "analyzeduration": 1_000_000,
+            "probesize": 1_000_000,
+        }
 
     try:
         process = (
@@ -243,12 +285,9 @@ async def async_device_snapshot(
     accepted by the HTTP playback used by async_vod_source.
     Returns None if the device or the library cannot give the image.
     """
-    offset = (
-        dt.timedelta() if host.api.supported(channel, "battery") else THUMBNAIL_OFFSET
-    )
-    duration = file.end_time - file.start_time
+    offset = thumbnail_offset(hass, file, host.api.supported(channel, "battery"))
     # The device expects its local wall clock time
-    time = (file.start_time + min(offset, duration / 2)).replace(tzinfo=None)
+    time = (file.start_time + offset).replace(tzinfo=None)
     try:
         return await host.api.baichuan.snapshot_past(
             channel, time, "sub", ffmpeg_binary(hass)
@@ -413,7 +452,17 @@ class ThumbnailGenerator:
                         generate_thumbnail_from_jpeg, image, path
                     )
                 source = await async_vod_source(host, channel, file)
-                return await asyncio.to_thread(generate_thumbnail, source, path)
+                # Without a configured offset the recording is read from its start
+                if configured_offset(self.hass) is None:
+                    return await asyncio.to_thread(generate_thumbnail, source, path)
+                offset = thumbnail_offset(
+                    self.hass, file, host.api.supported(channel, "battery")
+                )
+                return await asyncio.to_thread(
+                    partial(generate_thumbnail, offset=offset.total_seconds()),
+                    source,
+                    path,
+                )
         except Exception as e:  # noqa: BLE001
             _LOGGER.error(
                 "Error preparing thumbnail generation for %s: %s",

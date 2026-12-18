@@ -7,12 +7,14 @@
         "data": {
           "snapshot_directory": "Snapshot directory",
           "snapshot_pattern": "File name pattern",
-          "snapshot_tolerance": "Tolerance"
+          "snapshot_tolerance": "Tolerance",
+          "screenshot_delay_sec": "Thumbnail moment"
         },
         "data_description": {
           "snapshot_directory": "Absolute path. The date placeholder accepts a date format, as in the example above.",
           "snapshot_pattern": "Matched against the whole file name. Supports %Y %y %m %d %H %M %S %f (Home Assistant time zone), %s (Unix timestamp) and the wildcards * and ?.",
-          "snapshot_tolerance": "Also accept snapshots taken this many seconds before the start or after the end of a recording."
+          "snapshot_tolerance": "Also accept snapshots taken this many seconds before the start or after the end of a recording.",
+          "screenshot_delay_sec": "The thumbnail is taken this many seconds after the start of the recording, for example when the camera records before the event. Leave empty for the default (5 s for cameras with mains power, the start for battery cameras)."
         }
       }
     },

@@ -7,12 +7,14 @@
         "data": {
           "snapshot_directory": "Snapshot-Verzeichnis",
           "snapshot_pattern": "Dateinamensmuster",
-          "snapshot_tolerance": "Toleranz"
+          "snapshot_tolerance": "Toleranz",
+          "screenshot_delay_sec": "Vorschaubild-Zeitpunkt"
         },
         "data_description": {
           "snapshot_directory": "Absoluter Pfad. Der Datums-Platzhalter akzeptiert ein Datumsformat, wie im Beispiel oben.",
           "snapshot_pattern": "Wird mit dem ganzen Dateinamen verglichen. Unterstützt %Y %y %m %d %H %M %S %f (Zeitzone von Home Assistant), %s (Unix-Zeitstempel) und die Platzhalter * und ?.",
-          "snapshot_tolerance": "Auch Snapshots bis zu so vielen Sekunden vor Beginn oder nach Ende einer Aufnahme akzeptieren."
+          "snapshot_tolerance": "Auch Snapshots bis zu so vielen Sekunden vor Beginn oder nach Ende einer Aufnahme akzeptieren.",
+          "screenshot_delay_sec": "Nach so vielen Sekunden ab Beginn der Aufnahme wird das Vorschaubild erzeugt, z. B. wenn die Kamera schon vor dem Ereignis aufnimmt. Leer lassen für den Standard (5 s bei Kameras mit Netzteil, Beginn bei Akkukameras)."
         }
       }
     },

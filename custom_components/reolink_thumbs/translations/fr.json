@@ -7,12 +7,14 @@
         "data": {
           "snapshot_directory": "Répertoire des instantanés",
           "snapshot_pattern": "Modèle de nom de fichier",
-          "snapshot_tolerance": "Tolérance"
+          "snapshot_tolerance": "Tolérance",
+          "screenshot_delay_sec": "Moment de la vignette"
         },
         "data_description": {
           "snapshot_directory": "Chemin absolu. La variable de date accepte un format de date, comme dans l'exemple ci-dessus.",
           "snapshot_pattern": "Comparé au nom de fichier complet. Prend en charge %Y %y %m %d %H %M %S %f (fuseau horaire de Home Assistant), %s (horodatage Unix) et les jokers * et ?.",
-          "snapshot_tolerance": "Accepter aussi les instantanés pris jusqu'à ce nombre de secondes avant le début ou après la fin d'un enregistrement."
+          "snapshot_tolerance": "Accepter aussi les instantanés pris jusqu'à ce nombre de secondes avant le début ou après la fin d'un enregistrement.",
+          "screenshot_delay_sec": "La vignette est prise ce nombre de secondes après le début de l'enregistrement, par exemple si la caméra enregistre avant l'événement. Laisser vide pour la valeur par défaut (5 s pour les caméras sur secteur, le début pour les caméras sur batterie)."
         }
       }
     },
