@@ -5,52 +5,212 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-from pathlib import Path
 
-import ffmpeg
-from reolink_aio.enums import VodRequestType
-from reolink_aio.typings import VOD_trigger
 from homeassistant.components.media_player import MediaClass, MediaType
 from homeassistant.components.media_source import BrowseMediaSource
 from homeassistant.components.reolink.const import DOMAIN as REOLINK_DOMAIN
 from homeassistant.components.reolink.media_source import (
-    DUAL_LENS_MODELS,
     VOD_SPLIT_TIME,
     ReolinkVODMediaSource,
     res_name,
 )
 from homeassistant.components.reolink.util import get_host
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.util.hass_dict import HassKey
+from reolink_aio.typings import VOD_trigger
+
+from .const import DOMAIN
+from .thumbnail import ThumbnailGenerator
+from .view import ThumbnailView
 
 _LOGGER = logging.getLogger(__name__)
+
+DATA_GENERATOR: HassKey[ThumbnailGenerator] = HassKey(DOMAIN)
+
+# Service name
+SERVICE_GENERATE_THUMBNAILS = "generate_thumbnails"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set the config entry up."""
 
+    if DATA_GENERATOR not in hass.data:
+        generator = hass.data[DATA_GENERATOR] = ThumbnailGenerator(hass)
+        hass.http.register_view(ThumbnailView(generator))
+
     ReolinkVODMediaSource._async_generate_camera_files = (  # type:ignore[private-member-access]
         _async_generate_camera_files
     )
 
+    # Register service for manual thumbnail generation
+    async def handle_generate_thumbnails(call: ServiceCall) -> None:
+        """Handle the service call to generate thumbnails."""
+        try:
+            # Get the 'days' parameter from service call, default to 1 (today only)
+            days = call.data.get("days", 1)
+            entry = call.data.get("entry")
+            _LOGGER.info(
+                "Service called: reolink_thumbs.generate_thumbnails (days=%d)", days
+            )
+            await _generate_missing_thumbnails(hass, days, entry)
+            _LOGGER.info("Thumbnail generation service completed successfully")
+        except Exception as e:
+            _LOGGER.error(
+                "Error during thumbnail generation service: %s", e, exc_info=True
+            )
+
+    # Register the service (only once, check if not already registered)
+    if not hass.services.has_service(DOMAIN, SERVICE_GENERATE_THUMBNAILS):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_GENERATE_THUMBNAILS,
+            handle_generate_thumbnails,
+        )
+        _LOGGER.info("Registered service: %s.%s", DOMAIN, SERVICE_GENERATE_THUMBNAILS)
+
     return True
 
 
-def get_vod_type(host, filename) -> VodRequestType:
-    """VOD Type."""
-    if filename.endswith(".mp4"):
-        if host.api.is_nvr:
-            return VodRequestType.DOWNLOAD
-        return VodRequestType.PLAYBACK
-    if host.api.is_nvr:
-        return VodRequestType.FLV
-    return VodRequestType.RTMP
+async def _generate_missing_thumbnails(
+    hass: HomeAssistant, days: int = 1, entry_id: str | None = None
+):
+    """Generate missing thumbnails for recordings in the background.
 
+    Args:
+        hass: Home Assistant instance
+        days: Number of days to look back (default 1 = today only)
+        entry_id: Identifier
+    """
+    # Get Reolink config entries
+    if entry_id:
+        reolink_entries = [
+            entry
+            for entry in hass.config_entries.async_entries(REOLINK_DOMAIN)
+            if entry.entry_id == entry_id
+        ]
+    else:
+        reolink_entries = hass.config_entries.async_entries(REOLINK_DOMAIN)
 
-def generate_thumbnail(link, path, delay):
-    """Generate thumb file."""
-    _LOGGER.debug("% - %s ", link, path)
-    ffmpeg.input(link, ss=delay).filter("scale", 256, -1).output(str(path), vframes=1).run()
+    if not reolink_entries:
+        _LOGGER.debug("No Reolink entries found for background thumbnail generation")
+        return
+
+    generator = hass.data[DATA_GENERATOR]
+    today = dt.datetime.now()
+
+    # Calculate date range
+    start_date = today - dt.timedelta(days=days - 1)
+    _LOGGER.info(
+        "Generating thumbnails for last %d day(s) (from %s to %s)",
+        days,
+        start_date.strftime("%Y-%m-%d"),
+        today.strftime("%Y-%m-%d"),
+    )
+
+    # Process each Reolink device
+    for reolink_entry in reolink_entries:
+        try:
+            host = get_host(hass, reolink_entry.entry_id)
+
+            # Get all channels for this device
+            channels = list(host.api.channels)
+
+            for channel in channels:
+                # Use the low resolution (sub) stream to save bandwidth and CPU
+                stream = "sub"
+
+                # Process each day in the range
+                for day_offset in range(days):
+                    check_date = start_date + dt.timedelta(days=day_offset)
+
+                    try:
+                        # Request VOD files for this specific day
+                        start = dt.datetime(
+                            check_date.year,
+                            check_date.month,
+                            check_date.day,
+                            hour=0,
+                            minute=0,
+                            second=0,
+                        )
+                        end = dt.datetime(
+                            check_date.year,
+                            check_date.month,
+                            check_date.day,
+                            hour=23,
+                            minute=59,
+                            second=59,
+                        )
+
+                        _, vod_files = await host.api.request_vod_files(
+                            channel,
+                            start,
+                            end,
+                            stream=stream,
+                            split_time=VOD_SPLIT_TIME,
+                        )
+
+                        _LOGGER.debug(
+                            "Found %s VOD files for camera %s channel %s on %s",
+                            len(vod_files),
+                            host.api.camera_name(channel),
+                            channel,
+                            check_date.strftime("%Y-%m-%d"),
+                        )
+
+                        # Missing thumbnails are created in parallel, the
+                        # generator limits the load on each device
+                        results = await asyncio.gather(
+                            *(
+                                generator.async_get(
+                                    reolink_entry.entry_id, channel, file
+                                )
+                                for file in vod_files
+                            ),
+                            return_exceptions=True,
+                        )
+                        for file, result in zip(vod_files, results, strict=True):
+                            if isinstance(result, Exception):
+                                _LOGGER.error(
+                                    "Failed to generate thumbnail for %s: %s",
+                                    file.file_name,
+                                    result,
+                                )
+
+                    except Exception as e:
+                        # Check if it's a "no recordings" error (API code -17)
+                        error_str = str(e)
+                        if "'rspCode': -17" in error_str or "rcv failed" in error_str:
+                            _LOGGER.debug(
+                                "No recordings found for camera %s channel %s on %s"
+                                " (no SD card or no recordings)",
+                                host.api.camera_name(channel),
+                                channel,
+                                check_date.strftime("%Y-%m-%d"),
+                            )
+                        else:
+                            _LOGGER.error(
+                                "Error processing channel %s for device %s: %s",
+                                channel,
+                                host.api.camera_name(channel),
+                                e,
+                            )
+
+        except Exception as e:
+            # Check if it's a "device not ready" error (runtime_data missing)
+            error_str = str(e)
+            if "runtime_data" in error_str or "has no attribute" in error_str:
+                _LOGGER.debug(
+                    "Reolink device %s (%s) not ready or offline,"
+                    " skipping thumbnail generation",
+                    reolink_entry.title,
+                    getattr(reolink_entry, "unique_id", "unknown"),
+                )
+            else:
+                _LOGGER.error(
+                    "Error processing Reolink device %s: %s", reolink_entry.title, e
+                )
 
 
 async def _async_generate_camera_files(
@@ -65,28 +225,10 @@ async def _async_generate_camera_files(
 ) -> BrowseMediaSource:
     """Return all recording files on a specific day of a Reolink camera."""
     host = get_host(self.hass, config_entry_id)
-    www_path = self.hass.config.path("www")
+    generator = self.hass.data[DATA_GENERATOR]
 
     start = dt.datetime(year, month, day, hour=0, minute=0, second=0)
     end = dt.datetime(year, month, day, hour=23, minute=59, second=59)
-    entry: ConfigEntry | None = self.hass.config_entries.async_get_entry(
-        config_entry_id
-    )
-    if entry is None:
-        _LOGGER.warning("No config entry found for id %s", config_entry_id)
-        delay = 0
-    else:
-        # Prefer options (if present) over data
-        delay = entry.options.get(
-            "screenshot_delay_sec", entry.data.get("screenshot_delay_sec", 0)
-        )
-
-    if _LOGGER.isEnabledFor(logging.DEBUG):
-        _LOGGER.debug(
-            "Using screenshot delay: %s seconds for camera '%s'",
-            delay,
-            host.api.camera_name(channel),
-        )
 
     children: list[BrowseMediaSource] = []
     if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -104,7 +246,7 @@ async def _async_generate_camera_files(
         end,
         stream=stream,
         split_time=VOD_SPLIT_TIME,
-        trigger=event_trigger
+        trigger=event_trigger,
     )
 
     if event is None and host.api.is_nvr and not host.api.is_hub:
@@ -134,23 +276,9 @@ async def _async_generate_camera_files(
                 if trigger != trigger.NONE
             )
 
-        # Add custom to display thumbs
-        video_path = Path(file.file_name)
-        new_directory = Path(f"{www_path}/recordings/{video_path.parent}")
-        if not Path.exists(new_directory):
-            new_directory.mkdir(parents=True, exist_ok=True)
-
-        thumb_path = Path(f"{new_directory}/{video_path.stem}.png")
-        
-        if not Path.exists(thumb_path):
-            vod_type = get_vod_type(host, file.file_name)
-            _, reolink_url = await host.api.get_vod_source(
-                channel, file.file_name, stream, vod_type
-            )
-            await asyncio.create_task(
-                asyncio.to_thread(generate_thumbnail, reolink_url, thumb_path, delay)
-            )
-        # ===== End custom =====
+        # Thumbnails are created by the view when the frontend requests them,
+        # so the list is returned without waiting for FFmpeg
+        thumbnail = generator.url(config_entry_id, channel, file)
 
         children.append(
             BrowseMediaSource(
@@ -161,13 +289,16 @@ async def _async_generate_camera_files(
                 title=file_name,
                 can_play=True,
                 can_expand=False,
-                thumbnail=f"/local/recordings/{video_path.parent}/{video_path.stem}.png",
+                thumbnail=thumbnail,
             )
         )
 
     title = f"{host.api.camera_name(channel)} {res_name(stream)} {year}/{month}/{day}"
-    if host.api.model in DUAL_LENS_MODELS:
-        title = f"{host.api.camera_name(channel)} lens {channel} {res_name(stream)} {year}/{month}/{day}"
+    if host.api.is_dual_lens:
+        title = (
+            f"{host.api.camera_name(channel)} lens {channel} "
+            f"{res_name(stream)} {year}/{month}/{day}"
+        )
     if event:
         title = f"{title} {event.title()}"
 

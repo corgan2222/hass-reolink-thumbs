@@ -1,14 +1,15 @@
 {
   "domain": "reolink_thumbs",
   "name": "Reolink thumbs",
+  "after_dependencies": ["ffmpeg"],
   "codeowners": ["@cyr-ius"],
   "config_flow": true,
-  "dependencies": ["reolink"],
+  "dependencies": ["http", "reolink"],
   "documentation": "https://github.com/cyr-ius/hass-reolink-thumbs",
   "integration_type": "service",
   "iot_class": "assumed_state",
   "issue_tracker": "https://github.com/cyr-ius/hass-reolink-thumbs/issues",
   "requirements": ["ffmpeg-python"],
   "single_config_entry": true,
-  "version": "0.2.8"
+  "version": "0.4.1"
 }

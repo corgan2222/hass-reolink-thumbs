@@ -1,25 +1,26 @@
 {
-  "config": {
+  "options": {
     "step": {
-      "user": {
-        "title": "Ersteinrichtung",
+      "init": {
+        "title": "Externe Snapshots",
+        "description": "Bilder eines externen Detektors als Vorschaubilder verwenden. Wurde während einer Aufnahme ein Snapshot gespeichert, ersetzt er das erste Videobild. Verzeichnis leer lassen zum Deaktivieren.\n\nPlatzhalter im Verzeichnis: {fields}. Beispiel: `{directory_example}`\nBeispiel für das Dateinamensmuster: `{pattern_example}`",
         "data": {
-          "screenshot_delay_sec": "Screenshot-Verzögerung (Sekunden)"
-        }
-      },
-      "reconfigure": {
-        "title": "Einstellungen bearbeiten",
-        "data": {
-          "screenshot_delay_sec": "Screenshot-Verzögerung (Sekunden)"
+          "snapshot_directory": "Snapshot-Verzeichnis",
+          "snapshot_pattern": "Dateinamensmuster",
+          "snapshot_tolerance": "Toleranz",
+          "screenshot_delay_sec": "Vorschaubild-Zeitpunkt"
+        },
+        "data_description": {
+          "snapshot_directory": "Absoluter Pfad. Der Datums-Platzhalter akzeptiert ein Datumsformat, wie im Beispiel oben.",
+          "snapshot_pattern": "Wird mit dem ganzen Dateinamen verglichen. Unterstützt %Y %y %m %d %H %M %S %f (Zeitzone von Home Assistant), %s (Unix-Zeitstempel) und die Platzhalter * und ?.",
+          "snapshot_tolerance": "Auch Snapshots bis zu so vielen Sekunden vor Beginn oder nach Ende einer Aufnahme akzeptieren.",
+          "screenshot_delay_sec": "Nach so vielen Sekunden ab Beginn der Aufnahme wird das Vorschaubild erzeugt, z. B. wenn die Kamera schon vor dem Ereignis aufnimmt. Leer lassen für den Standard (5 s bei Kameras mit Netzteil, Beginn bei Akkukameras)."
         }
       }
     },
     "error": {
-      "must_be_non_negative": "Bitte einen Wert von 0 oder größer eingeben.",
-      "invalid_input": "Bitte eine ganze Zahl eingeben."
-    },
-    "abort": {
-      "use_reconfigure": "Einstellungen werden über „Neu konfigurieren“ geändert. Öffne das Menü (⋮) beim Eintrag und wähle „Neu konfigurieren“."
+      "invalid_directory": "Ungültiges Verzeichnis: absoluten Pfad und nur die genannten Platzhalter verwenden.",
+      "invalid_pattern": "Ungültiges Muster: Es muss %s oder ein vollständiges Datum mit Uhrzeit enthalten (%Y oder %y, %m, %d, %H, %M)."
     }
   }
 }
